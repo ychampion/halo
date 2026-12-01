@@ -152,31 +152,36 @@ def build_chat_row_processor(
     return process_row
 
 
-def build_text_row_processor(
+def build_text_batch_processor(
     tokenizer: PreTrainedTokenizer,
     max_length: int,
     text_field: str = "text",
     append_eos: bool = True,
     truncate: bool = True,
-) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """Row map for raw-text (pretraining) documents: a trailing EOS per document so packing keeps boundaries, the typed
-    rejection row for empty text. ``truncate=False`` when packing leaves the overflow to the strategy (``bfd_split``
-    keeps it, ``bfd`` drops it)."""
+    attention_mask: bool = True,
+) -> Callable[[dict[str, list]], dict[str, list]]:
+    """Batched map for raw-text (pretraining) documents: one tokenizer call per batch, a trailing EOS per document so
+    packing keeps boundaries. A rejected document (non-string or empty text, or no ids) is dropped here, so no filter
+    pass follows. ``truncate=False`` when packing leaves the overflow to the strategy (``bfd_split`` keeps it, ``bfd``
+    drops it); ``attention_mask=False`` when the packer would drop the all-ones mask unread."""
     eos_id = tokenizer.eos_token_id
+    add_eos = append_eos and eos_id is not None
+    # Reserve the last slot for EOS before appending, so an at/over-max_length doc keeps its EOS.
+    cap = (max_length - 1 if add_eos else max_length) if truncate else None
 
-    def process_row(row: dict[str, Any]) -> dict[str, Any]:
-        text = row.get(text_field)
-        if not isinstance(text, str) or not text:
-            return build_rejection_row()
-        ids = tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"]
-        add_eos = append_eos and eos_id is not None
-        # Reserve the last slot for EOS before appending, so an at/over-max_length doc keeps its EOS.
-        if truncate:
-            cap = max_length - 1 if add_eos else max_length
-            if len(ids) > cap:
+    def process_batch(batch: dict[str, list]) -> dict[str, list]:
+        texts = [text for text in batch[text_field] if isinstance(text, str) and text]
+        encoded = tokenizer(texts, add_special_tokens=False, truncation=False)["input_ids"] if texts else []
+        rows = []
+        for ids in encoded:
+            if cap is not None and len(ids) > cap:
                 ids = ids[:cap]
-        if add_eos:
-            ids = ids + [eos_id]
-        return {"input_ids": ids, "attention_mask": [1] * len(ids)}
+            if add_eos:
+                ids = [*ids, eos_id]
+            if ids:
+                rows.append(ids)
+        if not attention_mask:
+            return {"input_ids": rows}
+        return {"input_ids": rows, "attention_mask": [[1] * len(ids) for ids in rows]}
 
-    return process_row
+    return process_batch

@@ -2,11 +2,10 @@
 
 import functools
 import logging
-from collections.abc import Callable
 from typing import Any
 
 import torch
-from datasets import Dataset, Features
+from datasets import Dataset, Features, List, Value
 from jinja2 import TemplateError
 from PIL import UnidentifiedImageError
 from PIL.Image import DecompressionBombError
@@ -23,7 +22,7 @@ from halo.data.completion_spans import (
 from halo.data.conversation import TEMPLATE_COLUMN_KNOBS, reject_unsupported_media_parts, resolve_json_value
 from halo.data.pipeline.coordinated_map import coordinated_filter, coordinated_map, resolve_map_num_proc
 from halo.data.pipeline.rejected_rows import is_valid_example, report_rejected_rows
-from halo.data.pipeline.text_rows import build_chat_row_processor, build_text_row_processor, text_render_kwargs
+from halo.data.pipeline.text_rows import build_chat_row_processor, build_text_batch_processor, text_render_kwargs
 from halo.data.pipeline.vlm_rows import build_vlm_history
 from halo.data.preprocessed.metadata import PreprocessingConfig
 from halo.data.turn_markers import resolve_eos_token_ids, tokenize_response_template
@@ -103,7 +102,8 @@ def resolve_label_eos_token_ids(config: PreprocessingConfig, tokenizer: PreTrain
     return resolve_eos_token_ids(tokenizer, hf_config, generation_config)
 
 
-def _drop_rejected_rows(
+def _report_kept_rows(
+    original_len: int,
     tokenized: Dataset,
     config: PreprocessingConfig,
     split_name: str,
@@ -113,15 +113,7 @@ def _drop_rejected_rows(
     context: str,
 ) -> Dataset:
     """Refuses a split that lost every row: a config error, and ``cause`` names the ones that apply to ``stage``."""
-    original_len = len(tokenized)
-    tokenized = coordinated_filter(
-        tokenized,
-        is_valid_example,
-        desc=f"filtering {split_name}",
-        num_proc=resolve_map_num_proc(config.num_proc),
-    )
     filtered_len = len(tokenized)
-
     if original_len > 0 and filtered_len == 0:
         raise ValueError(
             f"Every example in the '{split_name}' split was dropped during {stage} "
@@ -131,6 +123,17 @@ def _drop_rejected_rows(
 
     report_rejected_rows(original_len, filtered_len, context)
     return tokenized
+
+
+def _drop_rejected_rows(tokenized: Dataset, config: PreprocessingConfig, split_name: str, **report) -> Dataset:
+    """The rejection rows a per-row map emitted, filtered out and reported by :func:`_report_kept_rows`."""
+    filtered = coordinated_filter(
+        tokenized,
+        is_valid_example,
+        desc=f"filtering {split_name}",
+        num_proc=resolve_map_num_proc(config.num_proc),
+    )
+    return _report_kept_rows(len(tokenized), filtered, config, split_name, **report)
 
 
 def _reject_fully_masked_labels(tokenized: Dataset, split_name: str) -> None:
@@ -152,24 +155,30 @@ def _reject_fully_masked_labels(tokenized: Dataset, split_name: str) -> None:
         )
 
 
-def _row_processor(
-    config: PreprocessingConfig, tokenizer: PreTrainedTokenizer, eos_token_ids: frozenset[int] | None
-) -> Callable:
-    """A packed raw-text artifact leaves the overflow to the strategy."""
-    if config.mode == "text":
-        return build_text_row_processor(
+def _tokenize_text(
+    dataset: Dataset, tokenizer: PreTrainedTokenizer, config: PreprocessingConfig, split_name: str
+) -> Dataset:
+    """Raw text in batches, rejected documents dropped by the map itself. A packed artifact leaves the overflow to the
+    strategy and carries no ``attention_mask``, which the packer would drop."""
+    columns = {"input_ids": List(Value("int64"))}
+    if not config.pack_sequences:
+        columns["attention_mask"] = List(Value("int64"))
+    return coordinated_map(
+        dataset,
+        build_text_batch_processor(
             tokenizer=tokenizer,
             max_length=config.max_length,
             text_field=config.text_field,
             append_eos=config.append_eos,
             truncate=not config.pack_sequences,
-        )
-    return build_chat_row_processor(
-        tokenizer=tokenizer,
-        max_length=config.max_length,
-        add_generation_prompt=False,
-        eos_token_ids=eos_token_ids,
-        **text_render_kwargs(config),
+            attention_mask=not config.pack_sequences,
+        ),
+        desc=f"tokenizing {split_name}",
+        num_proc=resolve_map_num_proc(config.num_proc),
+        batched=True,
+        # Every source column goes, as at runtime; typed so a batch that rejects every row infers no null column.
+        remove_columns=list(dataset.column_names),
+        features=Features(columns),
     )
 
 
@@ -231,25 +240,32 @@ def tokenize_dataset(
         eos_token_ids = resolve_label_eos_token_ids(config, tokenizer)
 
     logger.info(f"Tokenizing {split_name} split ({len(dataset)} examples)...")
+    report = {
+        "stage": "tokenization",
+        "cause": (
+            "a wrong field name (check conversation_field / text_field) or an "
+            "assistant_message_template that does not match the rendered assistant turn"
+        ),
+        "context": f"tokenization of '{split_name}' (rows over max_length={config.max_length})",
+    }
+    if config.mode == "text":
+        tokenized = _tokenize_text(dataset, tokenizer, config, split_name)
+        return _report_kept_rows(len(dataset), tokenized, config, split_name, **report)
     tokenized = coordinated_map(
         dataset,
-        _row_processor(config, tokenizer, eos_token_ids),
+        build_chat_row_processor(
+            tokenizer=tokenizer,
+            max_length=config.max_length,
+            add_generation_prompt=False,
+            eos_token_ids=eos_token_ids,
+            **text_render_kwargs(config),
+        ),
         desc=f"tokenizing {split_name}",
         num_proc=resolve_map_num_proc(config.num_proc),
         # Every source column goes, as at runtime: a source `labels` column would otherwise be baked as targets.
         remove_columns=list(dataset.column_names),
     )
-    tokenized = _drop_rejected_rows(
-        tokenized,
-        config,
-        split_name,
-        stage="tokenization",
-        cause=(
-            "a wrong field name (check conversation_field / text_field) or an "
-            "assistant_message_template that does not match the rendered assistant turn"
-        ),
-        context=f"tokenization of '{split_name}' (rows over max_length={config.max_length})",
-    )
+    tokenized = _drop_rejected_rows(tokenized, config, split_name, **report)
     tokenized = _bake_labels(tokenized, tokenizer, config, split_name, eos_token_ids)
     _reject_fully_masked_labels(tokenized, split_name)
     return tokenized

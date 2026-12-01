@@ -38,6 +38,9 @@ class _WordTokenizer:
         return self.vocab_size
 
     def __call__(self, text, add_special_tokens=True, truncation=False, padding=False, max_length=None, **kwargs):
+        if isinstance(text, list):
+            rows = [self(item, add_special_tokens, truncation, padding, max_length) for item in text]
+            return {key: [row[key] for row in rows] for key in ("input_ids", "attention_mask")}
         ids = [2 + (i % 97) for i, _ in enumerate(text.split())]
         if truncation and max_length is not None:
             ids = ids[:max_length]
@@ -163,8 +166,8 @@ def test_map_and_filter_survives_all_rejected_writer_batch():
 
 
 def test_tokenize_dataset_text_mode_survives_all_rejected_writer_batch():
-    """The same writer-batch shape through the preprocessing text path, where build_text_row_processor rejects empty
-    documents."""
+    """The same writer-batch shape through the preprocessing text path, where the batched text map drops empty
+    documents itself."""
     dataset = Dataset.from_dict({"text": [""] * _NUM_REJECTED + ["a few real words here"] * _NUM_VALID})
     config = PreprocessingConfig(model_name_or_path="fake/model", mode="text", max_length=16, num_proc=2)
 
@@ -172,7 +175,7 @@ def test_tokenize_dataset_text_mode_survives_all_rejected_writer_batch():
 
     assert len(tokenized) == _NUM_VALID
     for row in tokenized.select(range(0, len(tokenized), 100)):
-        assert row["input_ids"] and all(row["attention_mask"])
+        assert row["input_ids"] and len(row["attention_mask"]) == len(row["input_ids"]) and all(row["attention_mask"])
 
 
 def test_tokenize_dataset_all_rejected_still_fails_loud():
