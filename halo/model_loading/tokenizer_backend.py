@@ -123,7 +123,13 @@ def _verify_backend_equivalence(tokenizer: PreTrainedTokenizer, proxy: Gigatoken
                 expected = tokenizer(text, add_special_tokens=add_special_tokens, **extra)["input_ids"]
                 actual = list(proxy(text, add_special_tokens=add_special_tokens, **extra)["input_ids"])
                 if expected != actual:
-                    _raise_divergence(tokenizer, text, f"add_special_tokens={add_special_tokens}, {extra or 'untruncated'}", expected, actual)
+                    _raise_divergence(
+                        tokenizer,
+                        text,
+                        f"add_special_tokens={add_special_tokens}, {extra or 'untruncated'}",
+                        expected,
+                        actual,
+                    )
     probes = _equivalence_probes(tokenizer)
     bulk = proxy.encode_texts(probes)
     for text, actual in zip(probes, bulk, strict=True):
