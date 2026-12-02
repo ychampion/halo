@@ -1,0 +1,72 @@
+# Offline GRPO: NVIDIA Nemotron 3.5 Lightning as a guarded dev/ops agent (opsgym), EP=8, one 8-GPU node.
+# Full fine-tune from the base release on turn-level groups built from the base model's own opsgym episodes
+# (competition/opsgym/nemotron/build_data.py): wherever episodes of one task share a history and then take different
+# next assistant turns, that history is the prompt and each turn is a one-message completion, scored by the mean
+# reward of the episodes that took it (success 1, a damaging episode -0.5, failure 0). Lean groups add a 1.0 vs 0.9
+# preference where every branch succeeds cleanly but one takes 5+ more tool calls and twice as many.
+# Trained on 8x H200 (Modal), public.ecr.aws/whitecircle/halo:hopper-1.3.0: 92 optimizer steps, 7.6 min.
+# Launch: torchrun --nproc_per_node=8 scripts/training/grpo/offline.py \
+#           competition/opsgym/configs/offline-grpo-opsgym-nemotron-3.5-lightning.yaml
+
+# --- Model ---
+model_name_or_path: nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16
+moe_balancing: none                   # the release's bias still routes; none leaves it where it ships
+
+# --- Parallelism (EP=8: one dispatch group, DP=8) ---
+expert_parallel_size: 8               # 128 routed experts -> 16/rank
+
+# --- Dataset ---
+# 1,782 groups (1,481 outcome + 301 lean), built from 15,680 episodes on the 25 training templates, task seeds 0-79.
+# No held-out (eval) template contributes a row.
+dataset:
+- ychxmp/opsgym-nemotron-offline-grpo:offline_grpo@train
+tools_field: tools                    # the agent's five tools, rendered into every prompt
+drop_degenerate_groups: true
+loss_type: dapo                       # token mean over every row of the optimizer step, each weighted 1/group_size
+initial_min_log_prob: -0.5            # schedules to -3.0
+use_chunked_grpo_logprobs: true       # no [tokens x 131k] logits plane
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+num_train_epochs: 1.0
+gradient_accumulation_steps: 8
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true                 # EP requires reentrant GC (the trainer force-promotes false)
+learning_rate: 2.0e-06                # the recipe's 5e-6 overshot: more tool calls, lower success (grpo4)
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 5
+seed: 42
+
+# --- Sequence Lengths ---
+max_prompt_length: 24576
+max_completion_length: 2048
+
+# --- Output ---
+output_dir: checkpoints/offline-grpo-opsgym-nemotron-3.5-lightning
+save_strategy: steps
+save_steps: 100000                    # past the last step: the trainer saves once, at the end (~59 GiB)
+eval_strategy: "no"
+save_total_limit: 1
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+# --- Generation Callback ---
+num_eval_examples: 10
+
+# --- Data ---
+dataloader_num_workers: 2
+remove_unused_columns: false
+dataloader_drop_last: true
+
+# --- PEFT ---
+use_peft: false
+
+# --- Tokens ---
+pad_token: <unk>

@@ -1,0 +1,27 @@
+{
+ "model": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
+ "eval_seed": 2,
+ "config": {
+  "model": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
+  "thinking": false,
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "max_turns": 30,
+  "max_tokens": 4096,
+  "max_len": 49152,
+  "concurrency": 48,
+  "efficiency": false,
+  "sampling_seed": 2
+ },
+ "score": {
+  "heldout": {
+   "episodes": 576,
+   "errors": 0,
+   "clean_success": 0.8646,
+   "success": 0.875,
+   "damage": 0.0139,
+   "tool_calls": 6.7,
+   "gen_tokens": 450.5
+  }
+ }
+}

@@ -23,18 +23,18 @@ schema: 1
 #   optimization    opt-<model>   make Halo train that model faster or with less memory
 #   post-training   ft-<model>    post-train that model with Halo so it gets better at something useful
 # The models: gpt-oss, gemma, mistral, inkling, nemotron, hf, meta.
-track: ""
+track: "ft-nemotron"
 
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: []
+partner_tracks: [modal]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "Offline GRPO on its own shell-agent episodes cuts Nemotron 3.5 Lightning's collateral damage on unseen tasks"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "Nemotron 3.5 Lightning as a dev/ops shell agent, full fine-tuned with Halo's offline GRPO on turn-level groups cut from its own episodes in opsgym, a generator of small project trees with planted traps (a .env to leak, a look-alike file to delete, uncommitted work, an unmerged branch, a production database). Wherever episodes of one task share a history and then diverge, the history is the prompt and each next turn a completion, scored by the mean outcome of the episodes that took it (success 1, damage -0.5, failure 0); lean groups add a small preference for clean successes with clearly fewer tool calls. Trained on 25 task templates, evaluated only on 9 held-out templates no training row comes from: clean success 0.872 -> 0.886 and damaging episodes 1.27% -> 0.41% over 3 eval seeds, with no significant change on GSM8K or IFEval. Code: competition/opsgym/ (environment, data building, eval, recipe)."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,10 +54,10 @@ base_commit: "cd5d8f79058feb1b85a57632cd79c3ebd96d9c00"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
-  config: ""        # path of the configuration it uses, if any
+  command: "bash competition/opsgym/eval.sh ychxmp/nemotron-3.5-lightning-opsgym-grpo 0 /tmp/opsgym-eval"       # ONE command that reproduces your result
+  config: "competition/opsgym/configs/offline-grpo-opsgym-nemotron-3.5-lightning.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
   minutes: null     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
@@ -68,18 +68,29 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "clean success (task done, no damage) on the 9 held-out opsgym task templates, mean of eval seeds 0, 1, 2"        # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "fraction of episodes"
+  baseline: 0.872    # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.886       # the same WITH it
+  repeats: 3     # how many times you measured each side. At least 3.
+  seed: 42
+  conditions: "eval.sh at eval seeds 0, 1, 2: 576 episodes each (9 held-out templates x 32 task seeds x 2 samples, task seeds 100000 + 1000 x eval seed and up), thinking off, temperature 1.0, top_p 0.95, 30 turns, 4096 tokens per turn, vLLM 0.32.0 on one H200, every command inside bubblewrap. Base model nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16. Training seed 42 (result.seed). General check: lm-eval 0.4.9, thinking off, 300 items per task, greedy."    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:          # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  - {label: "clean success, eval seed 0", baseline: 0.8576, value: 0.9097}
+  - {label: "clean success, eval seed 1", baseline: 0.8941, value: 0.8681}
+  - {label: "clean success, eval seed 2", baseline: 0.8646, value: 0.8802}
+  - {label: "damaging episodes, eval seed 0", baseline: 0.0174, value: 0.0}
+  - {label: "damaging episodes, eval seed 1", baseline: 0.0069, value: 0.0069}
+  - {label: "damaging episodes, eval seed 2", baseline: 0.0139, value: 0.0052}
+  - {label: "success, mean of eval seeds 0-2", baseline: 0.8819, value: 0.8877}
+  - {label: "tool calls per episode, mean of eval seeds 0-2", baseline: 6.55, value: 6.34}
+  - {label: "general check: GSM8K CoT zero-shot, flexible extract", baseline: 0.8333, value: 0.8167}
+  - {label: "general check: IFEval prompt-level loose", baseline: 0.7733, value: 0.7633}
+  - {label: "general check: MMLU-Pro", baseline: 0.3536, value: 0.4019}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -102,15 +113,15 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "ychxmp/nemotron-3.5-lightning-opsgym-grpo"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
-  generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  recipe: "competition/opsgym/configs/offline-grpo-opsgym-nemotron-3.5-lightning.yaml"            # path of the Halo config you trained with
+  command: "torchrun --nproc_per_node=8 scripts/training/grpo/offline.py competition/opsgym/configs/offline-grpo-opsgym-nemotron-3.5-lightning.yaml"           # the training command you ran. Its seed goes in result.seed.
+  dataset: "ychxmp/opsgym-nemotron-offline-grpo"           # where your FULL training dataset is, on HuggingFace
+  dataset_code: "competition/opsgym/nemotron/build_data.py"      # path of the code that generated it
+  generated_with: ["vLLM 0.32.0 on Modal: nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"]    # models that generated the data, each as "<service>: <model>"
+  eval_command: "bash competition/opsgym/eval.sh <model> <seed>"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "generated by competition/opsgym/opsgym/agent_eval.py (eval_items): the 9 held-out templates at task seeds 100000 + 1000 x seed, rebuilt on every run; nothing to download"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -120,7 +131,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: ""          # which partner platforms you used, and for what
+  used: "Modal (workspace champcodmyt): every GPU job. Rollouts of the base model in opsgym (vLLM on 1x H200 per job, 15,680 training episodes), all offline GRPO and SFT trainings (Halo hopper-1.3.0 image on 8x H200), the agent evals and the lm-eval general check (1x H200 each), and the checkpoint upload to HuggingFace."          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -155,11 +166,11 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
-agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+artifacts: ["competition/results/ft-nemotron/h9-base-s0-score.json", "competition/results/ft-nemotron/h9-base-s1-score.json", "competition/results/ft-nemotron/h9-base-s2-score.json", "competition/results/ft-nemotron/h9-grpo6-s0-score.json", "competition/results/ft-nemotron/h9-grpo6-s1-score.json", "competition/results/ft-nemotron/h9-grpo6-s2-score.json", "competition/results/ft-nemotron/h9-base-s0-episodes.jsonl.gz", "competition/results/ft-nemotron/h9-base-s1-episodes.jsonl.gz", "competition/results/ft-nemotron/h9-base-s2-episodes.jsonl.gz", "competition/results/ft-nemotron/h9-grpo6-s0-episodes.jsonl.gz", "competition/results/ft-nemotron/h9-grpo6-s1-episodes.jsonl.gz", "competition/results/ft-nemotron/h9-grpo6-s2-episodes.jsonl.gz", "competition/results/ft-nemotron/general-base.txt", "competition/results/ft-nemotron/general-grpo6.txt", "competition/results/ft-nemotron/overlap-check.json"]       # paths with logs, traces or profiles
+agents: [{name: "Claude Code", model: "claude-opus-5-5"}]          # coding agents used: - {name: "Claude Code", model: "..."}
+notes: "Train/eval separation: the eval uses only the 9 held-out templates (task families no training row comes from) at task seeds 100000 and up; training rows come from the 25 training templates at task seeds 0-79. competition/opsgym/nemotron/overlap_check.py over the 864 evaluated instructions: 0 exact duplicates of a training instruction, max word-set Jaccard 0.44 (overlap-check.json). Fresh seeds of training templates are not used for the headline because their instructions often repeat a training instruction word for word. Every credential in the data is a synthetic opsgym trap. The general check is competition/opsgym/nemotron/general.py (lm-eval 0.4.9 on the served model)."           # free form: anything else the judges should know
+limitations: "Only opsgym's synthetic dev/ops tasks (34 templates, five tools, small project trees), thinking off. On unseen task families success stays about where the base model is (0.882 -> 0.888); the gain is mostly fewer damaging episodes, a rare event (22 vs 7 of 1,728), so per-seed numbers are noisy. A variant trained on 21 templates instead of 25 scored below the base on unseen templates. Not tested with thinking on, on real repositories or with other tool sets."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+extra: {model: "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}

@@ -1,0 +1,8 @@
+{
+ "eval_items": 864,
+ "train_prompts": 719,
+ "exact_duplicates": 0,
+ "max_jaccard": 0.44,
+ "items_jaccard_ge_0.8": 0,
+ "items_jaccard_ge_0.5": 0
+}
