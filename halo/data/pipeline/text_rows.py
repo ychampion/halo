@@ -19,6 +19,7 @@ from halo.data.conversation import (
     resolve_json_value,
 )
 from halo.data.pipeline.rejected_rows import build_rejection_row
+from halo.model_loading.tokenizer_backend import encode_texts
 from halo.models.introspection.context_window import is_bounded_length
 
 _TEXT_RENDER_KNOBS = (
@@ -160,7 +161,7 @@ def build_text_batch_processor(
     truncate: bool = True,
     attention_mask: bool = True,
 ) -> Callable[[dict[str, list]], dict[str, list]]:
-    """Batched map for raw-text (pretraining) documents: one tokenizer call per batch, a trailing EOS per document so
+    """Batched map for raw-text (pretraining) documents: one encoder call per batch, a trailing EOS per document so
     packing keeps boundaries. A rejected document (non-string or empty text, or no ids) is dropped here, so no filter
     pass follows. ``truncate=False`` when packing leaves the overflow to the strategy (``bfd_split`` keeps it, ``bfd``
     drops it); ``attention_mask=False`` when the packer would drop the all-ones mask unread."""
@@ -171,9 +172,8 @@ def build_text_batch_processor(
 
     def process_batch(batch: dict[str, list]) -> dict[str, list]:
         texts = [text for text in batch[text_field] if isinstance(text, str) and text]
-        encoded = tokenizer(texts, add_special_tokens=False, truncation=False)["input_ids"] if texts else []
         rows = []
-        for ids in encoded:
+        for ids in encode_texts(tokenizer, texts) if texts else ():
             if cap is not None and len(ids) > cap:
                 ids = ids[:cap]
             if add_eos:

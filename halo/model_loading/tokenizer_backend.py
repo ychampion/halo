@@ -30,18 +30,22 @@ _MAX_SPECIAL_TOKEN_PROBES = 8
 _TRUNCATION_PROBE_LENGTH = 4
 
 
+_PROXY_SLOTS = ("_wrapped", "_backend", "_compat")
+
+
 def _rebuild_proxy(tokenizer: Any) -> GigatokenTokenizerProxy:
     """Unpickle hook: recreate the proxy with the Rust backend dropped (rebuilt lazily)."""
     proxy = GigatokenTokenizerProxy.__new__(GigatokenTokenizerProxy)
     object.__setattr__(proxy, "_wrapped", tokenizer)
+    object.__setattr__(proxy, "_backend", None)
     object.__setattr__(proxy, "_compat", None)
     return proxy
 
 
 class GigatokenTokenizerProxy:
-    """Stand-in for an HF tokenizer encoding via gigatoken. Only ``__call__`` reaches Rust; ``__class__`` reports the
-    wrapped type so ``isinstance`` checks behave. The backend is dropped on pickling and rebuilt lazily in map
-    workers."""
+    """Stand-in for an HF tokenizer encoding via gigatoken. ``__call__`` and :meth:`encode_texts` reach Rust;
+    ``__class__`` reports the wrapped type so ``isinstance`` checks behave. The backend is dropped on pickling and
+    rebuilt lazily in map workers."""
 
     def __init__(self, tokenizer: PreTrainedTokenizer) -> None:
         if gigatoken is None:
@@ -50,27 +54,38 @@ class GigatokenTokenizerProxy:
                 "Install the extra: uv pip install 'halo[gigatoken]'."
             )
         object.__setattr__(self, "_wrapped", tokenizer)
-        object.__setattr__(self, "_compat", gigatoken.Tokenizer(tokenizer).as_hf())
+        object.__setattr__(self, "_backend", None)
+        object.__setattr__(self, "_compat", None)
 
     def __call__(self, text: Any = None, **kwargs: Any) -> Any:
         if self._compat is None:
-            object.__setattr__(self, "_compat", gigatoken.Tokenizer(self._wrapped).as_hf())
+            object.__setattr__(self, "_compat", self._rust().as_hf())
         return self._compat(text, **kwargs)
+
+    def encode_texts(self, texts: list[str]) -> list[list[int]]:
+        """Each text's ids without special tokens, as ``self(text, add_special_tokens=False)`` gives them, in one call
+        to gigatoken's bulk encoder. Single-threaded: map workers already hold one CPU each."""
+        return self._rust().encode_batch_list(texts, parallel=False)
 
     @property  # type: ignore[misc]
     def __class__(self) -> type:
         return type(self._wrapped)
 
     def __getattr__(self, name: str) -> Any:
-        if name in ("_wrapped", "_compat"):
+        if name in _PROXY_SLOTS:
             raise AttributeError(name)
         return getattr(self._wrapped, name)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if name in ("_wrapped", "_compat"):
+        if name in _PROXY_SLOTS:
             object.__setattr__(self, name, value)
         else:
             setattr(self._wrapped, name, value)
+
+    def _rust(self) -> Any:
+        if self._backend is None:
+            object.__setattr__(self, "_backend", gigatoken.Tokenizer(self._wrapped))
+        return self._backend
 
     def __len__(self) -> int:
         return len(self._wrapped)
@@ -108,13 +123,21 @@ def _verify_backend_equivalence(tokenizer: PreTrainedTokenizer, proxy: Gigatoken
                 expected = tokenizer(text, add_special_tokens=add_special_tokens, **extra)["input_ids"]
                 actual = list(proxy(text, add_special_tokens=add_special_tokens, **extra)["input_ids"])
                 if expected != actual:
-                    raise ValueError(
-                        f"gigatoken backend diverges from the HF tokenizer "
-                        f"({tokenizer.name_or_path}) on probe {text[:60]!r} "
-                        f"(add_special_tokens={add_special_tokens}, {extra or 'untruncated'}): "
-                        f"{expected[:10]}... != {actual[:10]}... "
-                        f"This tokenizer is not gigatoken-compatible; use tokenizer_backend='hf'."
-                    )
+                    _raise_divergence(tokenizer, text, f"add_special_tokens={add_special_tokens}, {extra or 'untruncated'}", expected, actual)
+    probes = _equivalence_probes(tokenizer)
+    bulk = proxy.encode_texts(probes)
+    for text, actual in zip(probes, bulk, strict=True):
+        expected = tokenizer(text, add_special_tokens=False)["input_ids"]
+        if expected != list(actual):
+            _raise_divergence(tokenizer, text, "bulk encode_texts", expected, list(actual))
+
+
+def _raise_divergence(tokenizer: PreTrainedTokenizer, text: str, path: str, expected: list, actual: list) -> None:
+    raise ValueError(
+        f"gigatoken backend diverges from the HF tokenizer ({tokenizer.name_or_path}) on probe {text[:60]!r} "
+        f"({path}): {expected[:10]}... != {actual[:10]}... "
+        f"This tokenizer is not gigatoken-compatible; use tokenizer_backend='hf'."
+    )
 
 
 def resolve_tokenizer_backend(tokenizer: PreTrainedTokenizer, backend: str) -> PreTrainedTokenizer:
@@ -130,6 +153,15 @@ def resolve_tokenizer_backend(tokenizer: PreTrainedTokenizer, backend: str) -> P
     _verify_backend_equivalence(tokenizer, proxy)
     logger.info("Tokenizing with the gigatoken backend (IDs verified against %s).", tokenizer.name_or_path)
     return proxy
+
+
+def encode_texts(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
+    """Each text's ids without special tokens, untruncated: one bulk gigatoken call under that backend, else one
+    batched HF call."""
+    # type(), not isinstance(): the proxy spoofs __class__ to the wrapped type.
+    if type(tokenizer) is GigatokenTokenizerProxy:
+        return tokenizer.encode_texts(texts)
+    return tokenizer(texts, add_special_tokens=False, truncation=False)["input_ids"]
 
 
 def install_processor_backend(processor: Any, backend: str) -> Any:
