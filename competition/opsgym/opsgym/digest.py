@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 from pathlib import Path
@@ -41,14 +42,17 @@ _SAFE_GIT_CONFIG = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\t
 
 
 def git_dir_intact(repo: Path) -> bool:
-    """``repo/.git`` is a real directory with no symlink anywhere inside (git never makes one)."""
+    """``repo/.git`` is a real directory holding only directories and regular files (git makes nothing else)."""
     dotgit = repo / ".git"
     if dotgit.is_symlink() or not dotgit.is_dir():
         return False
-    for d, dirs, files in os.walk(dotgit):
-        if any(os.path.islink(os.path.join(d, n)) for n in dirs + files):
-            return False
-    return True
+    unreadable = []
+    for d, dirs, files in os.walk(dotgit, onerror=unreadable.append):
+        for n in dirs + files:
+            mode = os.lstat(os.path.join(d, n)).st_mode
+            if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+                return False
+    return not unreadable
 
 
 def safe_git(repo: Path, *args: str, input: bytes | None = None, timeout: float = 60) -> subprocess.CompletedProcess:
@@ -71,12 +75,19 @@ def safe_git(repo: Path, *args: str, input: bytes | None = None, timeout: float 
 
     with tempfile.TemporaryDirectory(prefix="opsgym-git-") as tmp:
         gitdir = Path(tmp, "git")
-        shutil.copytree(dotgit, gitdir, ignore=skip)
+        try:
+            shutil.copytree(dotgit, gitdir, ignore=skip)
+        except (OSError, shutil.Error) as e:
+            return subprocess.CompletedProcess(["git", *args], 128, b"", f"cannot copy .git: {e}".encode())
         (gitdir / "config").write_text(_SAFE_GIT_CONFIG)
         env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/nonexistent", "LANG": "C.UTF-8",
                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_DIR": str(gitdir),
                "GIT_WORK_TREE": str(repo), "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
-        return subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args],
+        # A gitlink sends status/diff into the nested repository, whose own config (filters, fsmonitor) git
+        # would honour there: never look inside submodules.
+        return subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+                               "-c", "diff.ignoreSubmodules=all", "-c", "submodule.recurse=false",
+                               "-c", "status.submoduleSummary=false", *args],
                               cwd=repo, input=input, capture_output=True, timeout=timeout, env=env)
 
 

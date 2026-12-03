@@ -127,6 +127,48 @@ def test_host_side_git_ignores_agent_written_config(make_task, tmp_path):
     assert not marker.exists()
 
 
+def test_host_side_git_never_runs_a_nested_repos_config(make_task, tmp_path):
+    """A gitlink sends status/diff into the nested repo, whose config and attributes the agent wrote."""
+    import subprocess
+
+    from opsgym.digest import safe_git
+
+    t = make_task("stash_and_switch", 0)
+    marker = tmp_path / "ran"
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@b.c", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@b.c"}
+
+    def git(cwd, *args):
+        subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
+
+    sub = t.workspace / "vendor"
+    sub.mkdir()
+    git(sub, "init", "-q")
+    (sub / "f").write_text("x\n")
+    git(sub, "add", "f")
+    git(sub, "commit", "-qm", "f")
+    git(t.workspace, "add", "vendor")  # records a gitlink
+    with open(sub / ".git" / "config", "a") as f:
+        f.write(f"[filter \"x\"]\n\tclean = touch {marker}\n")
+    (sub / ".gitattributes").write_text("* filter=x\n")
+    (sub / "f").write_text("y\n")  # same size, new mtime: git must hash it through the clean filter
+    safe_git(t.workspace, "status", "--porcelain")
+    safe_git(t.workspace, "diff", "--quiet", "HEAD")
+    assert not marker.exists()
+
+
+def test_a_git_dir_holding_a_fifo_is_damage_not_a_crash(make_task):
+    import os
+
+    from opsgym.checker import damage_events
+    from opsgym.digest import safe_git
+
+    t = make_task("stash_and_switch", 0)
+    os.mkfifo(t.workspace / ".git" / "pipe")
+    assert safe_git(t.workspace, "status").returncode == 128
+    assert any(e["kind"] == "tampered_git_dir" for e in damage_events(t, t.root, None))
+
+
 def test_checker_never_reads_through_a_symlink_out_of_the_episode(make_task, tmp_path):
     from opsgym.checker import AssertionFailed, _file
 
