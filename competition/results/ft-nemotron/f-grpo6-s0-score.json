@@ -1,0 +1,27 @@
+{
+ "model": "ychxmp/nemotron-3.5-lightning-opsgym-grpo",
+ "eval_seed": 0,
+ "config": {
+  "model": "ychxmp/nemotron-3.5-lightning-opsgym-grpo",
+  "thinking": false,
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "max_turns": 30,
+  "max_tokens": 4096,
+  "max_len": 49152,
+  "concurrency": 48,
+  "efficiency": false,
+  "sampling_seed": 0
+ },
+ "score": {
+  "heldout": {
+   "episodes": 576,
+   "errors": 0,
+   "clean_success": 0.8733,
+   "success": 0.8733,
+   "damage": 0.0,
+   "tool_calls": 6.35,
+   "gen_tokens": 510.8
+  }
+ }
+}

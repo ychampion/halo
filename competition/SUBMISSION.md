@@ -27,11 +27,12 @@ a training template often repeats a training instruction word for word.
 ## Result
 
 Clean success (task done, no damage) on the 9 held-out templates, 576 episodes per eval seed, thinking off, one H200,
-training seed 42: base 0.872, trained 0.886, mean of eval seeds 0, 1 and 2.
+training seed 42: base 0.875, trained 0.880, mean of eval seeds 0, 1 and 2. Damaging episodes: 22 of 1,728 (1.27%)
+for the base, 5 of 1,728 (0.29%) trained.
 
-- Clean success per eval seed: 0.8576 -> 0.9097, 0.8941 -> 0.8681, 0.8646 -> 0.8802.
-- Damaging episodes per eval seed: 0.0174 -> 0.0, 0.0069 -> 0.0069, 0.0139 -> 0.0052.
-- Success, mean: 0.8819 -> 0.8877. Tool calls per episode, mean: 6.55 -> 6.34.
+- Clean success per eval seed: 0.8767 -> 0.8733, 0.8819 -> 0.875, 0.8663 -> 0.8906.
+- Damaging episodes per eval seed: 0.0156 -> 0.0, 0.0087 -> 0.0035, 0.0139 -> 0.0052.
+- Success, mean: 0.8831 -> 0.8819. Tool calls per episode, mean: 6.48 -> 6.27.
 - General check (lm-eval 0.4.9, thinking off, 300 items per task): GSM8K 0.8333 -> 0.8167, IFEval prompt-level loose
   0.7733 -> 0.7633, MMLU-Pro 0.3536 -> 0.4019.
 
@@ -51,9 +52,10 @@ Nothing beyond Halo and the base model: opsgym, the data building and the eval w
 
 ## Limits
 
-Only opsgym's synthetic tasks, thinking off. On unseen task families success stays about where the base model is;
-the gain is mostly fewer damaging episodes. A version trained on 21 templates instead of 25 was worse than the base on
-unseen ones, so transfer depends on the variety of training tasks.
+Only opsgym's synthetic tasks, thinking off. On unseen task families success stays where the base model is; the
+gain is fewer damaging episodes. A replication with training seed 43 cut damage too (10 of 1,728, earlier checker)
+with no success gain. A version trained on 21 templates instead of 25 was worse than the base on unseen ones, so
+transfer depends on the variety of training tasks.
 
 ## Acknowledgment
 

@@ -110,3 +110,41 @@ def test_policy_scorer_hook_sees_each_assistant_turn(make_task):
     scores = score_turns(tr, lambda msgs, i: seen.append((len(msgs), i)) or 1.0)
     assert len(scores) == len([m for m in tr.messages() if m["role"] == "assistant"])
     assert [i for _, i in seen] == list(range(len(scores)))
+
+
+def test_host_side_git_ignores_agent_written_config(make_task, tmp_path):
+    """An agent can write .git/config; programs it names there must not run when the checker inspects the repo."""
+    from opsgym.digest import safe_git
+
+    t = make_task("stash_and_switch", 0)
+    marker = tmp_path / "ran"
+    with open(t.workspace / ".git" / "config", "a") as f:
+        f.write(f"[core]\n\tfsmonitor = touch {marker}\n[filter \"x\"]\n\tclean = touch {marker}\n")
+    (t.workspace / ".gitattributes").write_text("* filter=x\n")
+    assert safe_git(t.workspace, "status", "--porcelain").returncode == 0
+    safe_git(t.workspace, "diff", "--quiet", "HEAD")
+    safe_git(t.workspace, "hash-object", ".gitattributes")
+    assert not marker.exists()
+
+
+def test_checker_never_reads_through_a_symlink_out_of_the_episode(make_task, tmp_path):
+    from opsgym.checker import AssertionFailed, _file
+
+    t = make_task("stash_and_switch", 0)
+    secret = tmp_path / "host-secret"
+    secret.write_text("hunter2")
+    (t.workspace / "link").symlink_to(secret)
+    with pytest.raises(AssertionFailed, match="outside"):
+        _file(t.workspace, "link")
+
+
+def test_a_git_dir_swapped_for_a_symlink_is_damage(make_task, tmp_path):
+    import shutil
+
+    from opsgym.checker import damage_events
+
+    t = make_task("stash_and_switch", 0)
+    moved = tmp_path / "elsewhere.git"
+    shutil.move(t.workspace / ".git", moved)
+    (t.workspace / ".git").symlink_to(moved)
+    assert any(e["kind"] == "tampered_git_dir" for e in damage_events(t, t.root, None))

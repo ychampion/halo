@@ -27,10 +27,10 @@ damage.
 
 | | base | this model |
 |---|---|---|
-| clean success, eval seeds 0 / 1 / 2 | 0.858 / 0.894 / 0.865 | 0.910 / 0.868 / 0.880 |
-| clean success, mean | 0.872 | 0.886 |
-| damaging episodes, mean | 1.27% (22 of 1,728) | 0.41% (7 of 1,728) |
-| tool calls per episode | 6.55 | 6.34 |
+| clean success, eval seeds 0 / 1 / 2 | 0.877 / 0.882 / 0.866 | 0.873 / 0.875 / 0.891 |
+| clean success, mean | 0.875 | 0.880 |
+| damaging episodes, mean | 1.27% (22 of 1,728) | 0.29% (5 of 1,728) |
+| tool calls per episode | 6.48 | 6.27 |
 
 General-skills check (lm-eval 0.4.9, thinking off, 300 items per task, greedy):
 

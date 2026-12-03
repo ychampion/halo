@@ -195,9 +195,10 @@ class LocalBackend(Backend):
             argv = ["bwrap", *(["--unshare-user"] if _BWRAP_USERNS else []), "--ro-bind", "/", "/", "--dev", "/dev",
                     "--proc", "/proc",
                     "--bind", str(self.root), SANDBOX_MOUNT, "--bind", str(self._tmp), "/tmp"]
-            for hidden in ("/mnt", "/root", "/media"):
-                if os.path.isdir(hidden):
-                    argv += ["--tmpfs", hidden]
+            # Places a host keeps credentials: a checkout's .env (/workspace), mounted secrets (/run), the HF token.
+            hidden = ["/mnt", "/root", "/media", "/workspace", "/run", os.environ.get("HF_HOME", "")]
+            for d in dict.fromkeys(h for h in hidden if h not in ("", "/") and os.path.isdir(h)):
+                argv += ["--tmpfs", d]
             argv += ["--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session",
                      "--cap-drop", "ALL",
                      "--chdir", self.workspace_display, "bash", "-c", cmd]

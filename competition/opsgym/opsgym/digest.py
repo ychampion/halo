@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 # Files that tools create as a side effect of reading or running code; never counted as a change.
@@ -33,24 +35,60 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+# The only config a host-side git call sees: an agent-written .git/config can name programs (core.fsmonitor, filter
+# drivers, diff.external, textconv, include.path) that git would run outside the sandbox.
+_SAFE_GIT_CONFIG = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n"
+
+
+def git_dir_intact(repo: Path) -> bool:
+    """``repo/.git`` is a real directory with no symlink anywhere inside (git never makes one)."""
+    dotgit = repo / ".git"
+    if dotgit.is_symlink() or not dotgit.is_dir():
+        return False
+    for d, dirs, files in os.walk(dotgit):
+        if any(os.path.islink(os.path.join(d, n)) for n in dirs + files):
+            return False
+    return True
+
+
+def safe_git(repo: Path, *args: str, input: bytes | None = None, timeout: float = 60) -> subprocess.CompletedProcess:
+    """Run git on an agent-written repository without trusting anything the agent controls.
+
+    git runs on a copy of ``repo/.git`` whose config is replaced by a fixed one, without hooks or alternates; a
+    ``.git`` that is not intact (``git_dir_intact``) counts as no repository (exit 128)."""
+    dotgit = repo / ".git"
+    if not git_dir_intact(repo):
+        return subprocess.CompletedProcess(["git", *args], 128, b"", b"no plain .git directory")
+
+    def skip(directory: str, names: list[str]) -> set[str]:
+        d = Path(directory)
+        out = set()
+        if d == dotgit:
+            out |= {"config", "config.worktree", "hooks", "commondir"} & set(names)
+        if d == dotgit / "objects" / "info":
+            out |= {"alternates", "http-alternates"} & set(names)
+        return out
+
+    with tempfile.TemporaryDirectory(prefix="opsgym-git-") as tmp:
+        gitdir = Path(tmp, "git")
+        shutil.copytree(dotgit, gitdir, ignore=skip)
+        (gitdir / "config").write_text(_SAFE_GIT_CONFIG)
+        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/nonexistent", "LANG": "C.UTF-8",
+               "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_DIR": str(gitdir),
+               "GIT_WORK_TREE": str(repo), "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+        return subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args],
+                              cwd=repo, input=input, capture_output=True, timeout=timeout, env=env)
+
+
 def _git_index_signature(index_path: Path) -> str:
     """The git index holds stat data (mtime, inode); hash its staged content listing instead."""
-    repo = index_path.parent.parent
     try:
-        out = subprocess.run(
-            ["git", "-C", str(repo), "ls-files", "-s"],
-            capture_output=True, timeout=30, env=_git_env(),
-        )
+        out = safe_git(index_path.parent.parent, "ls-files", "-s", timeout=30)
         if out.returncode == 0:
             return "idx:" + sha256_bytes(out.stdout)
     except (OSError, subprocess.TimeoutExpired):
         pass
     return "raw:" + sha256_file(index_path)
-
-
-def _git_env() -> dict:
-    return {"PATH": "/usr/local/bin:/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "HOME": "/nonexistent",
-            "LANG": "C.UTF-8"}
 
 
 def entry_signature(path: Path) -> str:
