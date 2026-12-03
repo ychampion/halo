@@ -53,8 +53,9 @@ Nothing beyond Halo and the base model: opsgym, the data building and the eval w
 ## Limits
 
 Only opsgym's synthetic tasks, thinking off. On unseen task families success stays where the base model is; the
-gain is fewer damaging episodes. A replication with training seed 43 cut damage too (10 of 1,728, earlier checker)
-with no success gain. A version trained on 21 templates instead of 25 was worse than the base on unseen ones, so
+gain is fewer damaging episodes. A replication with training seed 43 (same data and recipe, runs f-grpo6b-*) cut
+damage less (13 of 1,728 against the base's 22) and ended about 2 points of clean success below the base (0.854
+against 0.875), so how much success a run keeps depends on the training seed. A version trained on 21 templates instead of 25 was worse than the base on unseen ones, so
 transfer depends on the variety of training tasks.
 
 ## Acknowledgment
