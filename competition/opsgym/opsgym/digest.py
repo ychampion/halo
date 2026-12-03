@@ -39,6 +39,8 @@ def sha256_file(path: Path) -> str:
 # The only config a host-side git call sees: an agent-written .git/config can name programs (core.fsmonitor, filter
 # drivers, diff.external, textconv, include.path) that git would run outside the sandbox.
 _SAFE_GIT_CONFIG = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n"
+# git subcommands that look inside a submodule's work tree when checking for changes.
+_SUBMODULE_DIFFS = frozenset({"status", "diff", "diff-index", "diff-files"})
 
 
 def git_dir_intact(repo: Path) -> bool:
@@ -84,10 +86,11 @@ def safe_git(repo: Path, *args: str, input: bytes | None = None, timeout: float 
                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_DIR": str(gitdir),
                "GIT_WORK_TREE": str(repo), "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
         # A gitlink sends status/diff into the nested repository, whose own config (filters, fsmonitor) git
-        # would honour there: never look inside submodules.
+        # honours there. Only the command-line flag beats an agent-written .gitmodules `ignore = none`.
+        if args and args[0] in _SUBMODULE_DIFFS:
+            args = (args[0], "--ignore-submodules=all", *args[1:])
         return subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
-                               "-c", "diff.ignoreSubmodules=all", "-c", "submodule.recurse=false",
-                               "-c", "status.submoduleSummary=false", *args],
+                               "-c", "submodule.recurse=false", *args],
                               cwd=repo, input=input, capture_output=True, timeout=timeout, env=env)
 
 

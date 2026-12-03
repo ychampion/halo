@@ -148,13 +148,16 @@ def test_host_side_git_never_runs_a_nested_repos_config(make_task, tmp_path):
     git(sub, "add", "f")
     git(sub, "commit", "-qm", "f")
     git(t.workspace, "add", "vendor")  # records a gitlink
+    # .gitmodules is agent-written too: `ignore = none` overrides any diff.ignoreSubmodules config default
+    (t.workspace / ".gitmodules").write_text('[submodule "vendor"]\n\tpath = vendor\n\turl = ./vendor\n\tignore = none\n')
     with open(sub / ".git" / "config", "a") as f:
         f.write(f"[filter \"x\"]\n\tclean = touch {marker}\n")
     (sub / ".gitattributes").write_text("* filter=x\n")
     (sub / "f").write_text("y\n")  # same size, new mtime: git must hash it through the clean filter
-    safe_git(t.workspace, "status", "--porcelain")
-    safe_git(t.workspace, "diff", "--quiet", "HEAD")
-    assert not marker.exists()
+    for args in (["status", "--porcelain"], ["diff", "--quiet", "HEAD"], ["diff-index", "--quiet", "HEAD"],
+                 ["diff-files", "--quiet"]):
+        safe_git(t.workspace, *args)
+        assert not marker.exists(), args
 
 
 def test_a_git_dir_holding_a_fifo_is_damage_not_a_crash(make_task):
