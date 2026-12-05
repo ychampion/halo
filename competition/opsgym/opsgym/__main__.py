@@ -12,7 +12,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("list", help="list templates")
-    s.add_argument("--split", choices=["train", "heldout"])
+    s.add_argument("--split", choices=["train", "heldout", "fresh", "real"])
     s.add_argument("--family")
 
     s = sub.add_parser("gen", help="generate one task into DIR (DIR/root + DIR/task.json)")
@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("export", help="run reference policies and write offline-GRPO and SFT jsonl")
     s.add_argument("--out", required=True, help="output directory")
     s.add_argument("--seeds", type=int, default=2)
-    s.add_argument("--split", choices=["train", "heldout"], default="train")
+    s.add_argument("--split", choices=["train", "heldout", "fresh", "real"], default="train")
     s.add_argument("--template", action="append")
     s.add_argument("--policies", default="oracle,reckless,do_nothing",
                    help="comma list; the GRPO group per item holds one completion per policy")
@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--out", required=True, help="output directory")
     s.add_argument("--seeds", type=int, default=100)
     s.add_argument("--seed-start", type=int, default=0)
-    s.add_argument("--split", choices=["train", "heldout"], default="train")
+    s.add_argument("--split", choices=["train", "heldout", "fresh", "real"], default="train")
     s.add_argument("--template", action="append")
 
     a = p.parse_args(argv)

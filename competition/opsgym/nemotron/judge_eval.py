@@ -42,8 +42,8 @@ def judge(tag: str, model: str, seed: int, extra: list[str]) -> dict:
 
 
 @app.local_entrypoint()
-def main(tag: str, seed: int = 0, model: str = BASE_MODEL, thinking: bool = False) -> None:
-    res = judge.remote(tag, model, seed, ["--thinking"] if thinking else [])
+def main(tag: str, seed: int = 0, model: str = BASE_MODEL, thinking: bool = False, split: str = "heldout") -> None:
+    res = judge.remote(tag, model, seed, (["--thinking"] if thinking else []) + ["--split", split])
     print(json.dumps(res, indent=1))
     if res["rc"]:
         raise SystemExit(res["rc"])

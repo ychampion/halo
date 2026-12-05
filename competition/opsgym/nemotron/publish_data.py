@@ -65,6 +65,9 @@ Code: `competition/opsgym/` in the public fork [ychampion/halo](https://github.c
 2. The base model ran each task with five tools (bash, read_file, write_file, list_dir, finish) inside bubblewrap on Modal (vLLM, 8 episodes per task, task
    seeds 0 to 79, {train_templates} training templates).
 3. `nemotron/build_data.py` cut the groups (`--lean-gap 5 --lean-ratio 2.0`).
+4. Round 7 added two precise-deletion training templates (`drop_experiment_module`, `keep_latest_releases`): the
+   base model ran them at task seeds 0 to 79, 4 episodes per task, and build_data cut {round7:,} groups, included
+   twice. Row order: the round 1-2 groups, then the round 7 groups twice.
 
 Generated with: vLLM serving `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16`. No other model wrote any of it.
 
@@ -85,7 +88,7 @@ it. None is real.
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("runs", nargs="+")
-    ap.add_argument("--data", required=True, help="build_data output dir")
+    ap.add_argument("--data", required=True, action="append", help="build_data output dir; repeat to concatenate")
     ap.add_argument("--stage", required=True)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--upload", action="store_true")
@@ -94,24 +97,28 @@ def main() -> None:
 
     heldout = set(list_templates("heldout"))
     episodes = [r for r in load(args.runs) if not r["error"] and r["template"] not in heldout]
-    data = Path(args.data)
-    stats = json.loads((data / "stats.json").read_text())
-    if len(episodes) != stats["episodes"]:
-        raise SystemExit(f"{len(episodes)} episodes here but build_data used {stats['episodes']}: wrong runs?")
-    groups = sum(1 for line in open(data / "offline_grpo.jsonl", encoding="utf-8") if line.strip())
+    dirs = [Path(d) for d in args.data]
+    stats = {d: json.loads((d / "stats.json").read_text()) for d in dict.fromkeys(dirs)}
+    used = sum(s["episodes"] for s in stats.values())
+    if len(episodes) != used:
+        raise SystemExit(f"{len(episodes)} episodes here but build_data used {used}: wrong runs?")
+    rows = [line for d in dirs for line in open(d / "offline_grpo.jsonl", encoding="utf-8") if line.strip()]
+    groups = len(rows)
+    first = stats[dirs[0]]
+    round7 = sum(1 for line in open(dirs[-1] / "offline_grpo.jsonl", encoding="utf-8") if line.strip())         if len(stats) > 1 else 0  # the last directory is round 7 when several are given
 
     stage = Path(args.stage)
     if stage.exists():
         shutil.rmtree(stage)
     (stage / "offline_grpo").mkdir(parents=True)
     (stage / "episodes").mkdir()
-    shutil.copy(data / "offline_grpo.jsonl", stage / "offline_grpo" / "train.jsonl")
-    shutil.copy(data / "stats.json", stage / "stats.json")
-    with open(stage / "episodes" / "train.jsonl", "w", encoding="utf-8") as f:
+    (stage / "offline_grpo" / "train.jsonl").write_text("".join(rows), encoding="utf-8", newline="\n")
+    (stage / "stats.json").write_text(json.dumps({str(d): s for d, s in stats.items()}, indent=1))
+    with open(stage / "episodes" / "train.jsonl", "w", encoding="utf-8", newline="\n") as f:
         for r in episodes:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     (stage / "README.md").write_text(CARD.format(
-        groups=groups, lean=stats["grpo"]["lean_groups"], episodes=len(episodes),
+        groups=groups, lean=first["grpo"]["lean_groups"], episodes=len(episodes), round7=round7,
         train_templates=len(list_templates("train")), heldout_templates=len(heldout)), encoding="utf-8")
     print(f"staged {groups} groups, {len(episodes)} episodes in {stage}")
 

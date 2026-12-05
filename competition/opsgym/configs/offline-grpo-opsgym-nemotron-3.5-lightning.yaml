@@ -4,9 +4,8 @@
 # next assistant turns, that history is the prompt and each turn is a one-message completion, scored by the mean
 # reward of the episodes that took it (success 1, a damaging episode -0.5, failure 0). Lean groups add a 1.0 vs 0.9
 # preference where every branch succeeds cleanly but one takes 5+ more tool calls and twice as many.
-# Trained on 8x H200 (Modal), public.ecr.aws/whitecircle/halo:hopper-1.3.0: 92 optimizer steps, 7.6 min.
-# Launch: torchrun --nproc_per_node=8 scripts/training/grpo/offline.py \
-#           competition/opsgym/configs/offline-grpo-opsgym-nemotron-3.5-lightning.yaml
+# Trained on 8x H200 (Modal), public.ecr.aws/whitecircle/halo:hopper-1.3.0: 101 optimizer steps, 8 to 9 min per run.
+# Launch (the submitted model, three seeds then their average): bash competition/opsgym/train.sh
 
 # --- Model ---
 model_name_or_path: nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16
@@ -16,7 +15,9 @@ moe_balancing: none                   # the release's bias still routes; none le
 expert_parallel_size: 8               # 128 routed experts -> 16/rank
 
 # --- Dataset ---
-# 1,782 groups (1,481 outcome + 301 lean), built from 15,680 episodes on the 25 training templates, task seeds 0-79.
+# 2,002 groups: 1,782 (1,481 outcome + 301 lean) from 15,680 episodes on 25 training templates, then 110 groups from
+# 640 episodes on two precise-deletion templates, included twice. Task seeds 0-79. train.sh runs this three times
+# (seeds 42, 43, 44) and averages the checkpoints.
 # No held-out (eval) template contributes a row.
 dataset:
 - ychxmp/opsgym-nemotron-offline-grpo:offline_grpo@train

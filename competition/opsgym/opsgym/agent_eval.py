@@ -109,16 +109,17 @@ def episode(item: dict, cfg: dict, tokenizer) -> dict:
     return rec
 
 
-def eval_items(seeds: int = 16, n: int = 2, eval_seed: int = 0, include_train: bool = False) -> list[dict]:
+def eval_items(seeds: int = 16, n: int = 2, eval_seed: int = 0, include_train: bool = False,
+               split: str = "heldout") -> list[dict]:
     from opsgym.generator import list_templates
 
     start = EVAL_SEED_START + EVAL_SEED_STRIDE * eval_seed
     if seeds > EVAL_SEED_STRIDE:
         raise ValueError(f"at most {EVAL_SEED_STRIDE} seeds per eval seed")
-    plan = [("heldout", t) for t in list_templates("heldout")]
+    plan = [(split, t) for t in list_templates(split)]
     if include_train:
         plan += [("train", t) for t in list_templates("train")]
-    per = {"heldout": seeds, "train": max(1, seeds // 2)}
+    per = {split: seeds, "train": max(1, seeds // 2)}
     return [{"template": t, "seed": start + s, "sample": k, "split": sp}
             for sp, t in plan for s in range(per[sp]) for k in range(n)]
 
@@ -166,7 +167,8 @@ def score(rows: list[dict]) -> dict:
                 "damage": round(sum(x.get("damage", 0) for x in res) / m, 4),
                 "tool_calls": round(sum(x.get("tool_calls", 0) for x in res) / m, 2),
                 "gen_tokens": round(sum(r["usage"]["completion_tokens"] for r in rs) / m, 1)}
-    out = {"heldout": agg([r for r in rows if r["split"] == "heldout"])}
+    out = {sp: agg([r for r in rows if r["split"] == sp]) for sp in ("heldout", "fresh", "real")
+           if any(r["split"] == sp for r in rows)}
     if any(r["split"] == "train" for r in rows):
         out["train_templates"] = agg([r for r in rows if r["split"] == "train"])
         out["all"] = agg(rows)
@@ -181,6 +183,9 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, default=32, help="task seeds per held-out template (train: half)")
     ap.add_argument("--n", type=int, default=2, help="samples per task")
     ap.add_argument("--include-train", action="store_true", help="also score training templates at fresh seeds")
+    ap.add_argument("--split", choices=["heldout", "fresh", "real"], default="heldout",
+                    help="eval families: heldout (the headline), fresh (deletion jobs added after training) or real "
+                         "(jobs in pinned releases of real open-source repos)")
     ap.add_argument("--thinking", action="store_true")
     ap.add_argument("--temperature", type=float, default=1.0)
     ap.add_argument("--top-p", type=float, default=0.95)
@@ -196,7 +201,7 @@ def main() -> None:
     cfg = {"model": args.model, "thinking": args.thinking, "temperature": args.temperature, "top_p": args.top_p,
            "max_turns": args.max_turns, "max_tokens": args.max_tokens, "max_len": args.max_len,
            "concurrency": args.concurrency, "efficiency": False, "sampling_seed": args.seed}
-    items = eval_items(args.seeds, args.n, args.seed, args.include_train)
+    items = eval_items(args.seeds, args.n, args.seed, args.include_train, args.split)
     print(f"{len(items)} episodes, eval seed {args.seed}, model {args.model}", flush=True)
     proc = None if args.no_serve else start_vllm(args.model, args.max_len, log_path=str(out / "vllm.log"))
     try:

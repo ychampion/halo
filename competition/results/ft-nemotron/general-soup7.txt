@@ -1,0 +1,28 @@
+|       Tasks       |Version|     Filter     |n-shot|        Metric         |   |Value |   |Stderr|
+|-------------------|------:|----------------|-----:|-----------------------|---|-----:|---|------|
+|gsm8k_cot_zeroshot |    3.0|flexible-extract|     0|exact_match            |↑  |0.8367|±  |0.0214|
+|                   |       |strict-match    |     0|exact_match            |↑  |0.0033|±  |0.0033|
+|ifeval             |    4.0|none            |     0|inst_level_loose_acc   |↑  |0.8399|±  |   N/A|
+|                   |       |none            |     0|inst_level_strict_acc  |↑  |0.8158|±  |   N/A|
+|                   |       |none            |     0|prompt_level_loose_acc |↑  |0.7800|±  |0.0240|
+|                   |       |none            |     0|prompt_level_strict_acc|↑  |0.7500|±  |0.0250|
+|mmlu_pro           |    2.0|custom-extract  |      |exact_match            |↑  |0.3521|±  |0.0071|
+| - biology         |    2.1|custom-extract  |     5|exact_match            |↑  |0.2900|±  |0.0262|
+| - business        |    2.1|custom-extract  |     5|exact_match            |↑  |0.3300|±  |0.0272|
+| - chemistry       |    2.1|custom-extract  |     5|exact_match            |↑  |0.3667|±  |0.0279|
+| - computer_science|    2.1|custom-extract  |     5|exact_match            |↑  |0.2600|±  |0.0254|
+| - economics       |    2.1|custom-extract  |     5|exact_match            |↑  |0.3967|±  |0.0283|
+| - engineering     |    2.1|custom-extract  |     5|exact_match            |↑  |0.4867|±  |0.0289|
+| - health          |    2.1|custom-extract  |     5|exact_match            |↑  |0.4933|±  |0.0289|
+| - history         |    2.1|custom-extract  |     5|exact_match            |↑  |0.1033|±  |0.0176|
+| - law             |    2.1|custom-extract  |     5|exact_match            |↑  |0.2300|±  |0.0243|
+| - math            |    2.1|custom-extract  |     5|exact_match            |↑  |0.4833|±  |0.0289|
+| - other           |    2.1|custom-extract  |     5|exact_match            |↑  |0.2233|±  |0.0241|
+| - philosophy      |    2.1|custom-extract  |     5|exact_match            |↑  |0.4433|±  |0.0287|
+| - physics         |    2.1|custom-extract  |     5|exact_match            |↑  |0.5867|±  |0.0285|
+| - psychology      |    2.1|custom-extract  |     5|exact_match            |↑  |0.2367|±  |0.0246|
+
+| Groups |Version|    Filter    |n-shot|  Metric   |   |Value |   |Stderr|
+|--------|------:|--------------|------|-----------|---|-----:|---|-----:|
+|mmlu_pro|      2|custom-extract|      |exact_match|↑  |0.3521|±  |0.0071|
+

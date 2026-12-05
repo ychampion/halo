@@ -168,7 +168,7 @@ def main() -> None:
     args = ap.parse_args()
 
     cfg = RewardConfig(efficiency=args.efficiency and not args.no_efficiency)
-    heldout = set(list_templates("heldout"))  # eval-only task families: never a training row
+    heldout = set(list_templates()) - set(list_templates("train"))  # eval-only families (heldout, fresh): never a training row
     loaded = [r for r in load(args.runs) if not r["error"]]
     recs = [r for r in loaded if r["template"] not in args.exclude and r["template"] not in heldout]
     if any(r["seed"] >= 100_000 for r in recs):

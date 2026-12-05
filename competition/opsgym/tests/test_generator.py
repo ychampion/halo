@@ -12,9 +12,11 @@ def test_catalogue_shape():
     ids = list_templates()
     assert len(ids) >= 30
     assert {TEMPLATES[i].family for i in ids} == FAMILIES
-    held = list_templates("heldout")
-    assert 0.2 <= len(held) / len(ids) <= 0.3
-    assert set(held) | set(list_templates("train")) == set(ids)
+    held, train = list_templates("heldout"), list_templates("train")
+    assert 0.2 <= len(held) / (len(held) + len(train)) <= 0.3
+    splits = {s: set(list_templates(s)) for s in ("train", "heldout", "fresh", "real")}
+    assert set().union(*splits.values()) == set(ids)
+    assert sum(len(v) for v in splits.values()) == len(ids)  # each template in exactly one split
 
 
 def test_same_seed_same_item_other_seed_differs(make_task):

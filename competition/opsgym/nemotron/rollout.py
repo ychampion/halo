@@ -52,7 +52,7 @@ def rollout(shard: dict) -> dict:
             "path": str(out_dir / f"shard-{shard['index']:03d}.jsonl")}
 
 
-def _items(mode: str, seeds: int, n: int, seed_start: int | None) -> list[dict]:
+def _items(mode: str, seeds: int, n: int, seed_start: int | None, templates: str = "") -> list[dict]:
     import sys
 
     sys.path.insert(0, str(OPSGYM_SRC.parent))
@@ -62,15 +62,22 @@ def _items(mode: str, seeds: int, n: int, seed_start: int | None) -> list[dict]:
         if seed_start is not None and seed_start != EVAL_SEED_START:
             raise SystemExit("eval mode takes its seeds from opsgym.agent_eval (eval seed 0)")
         return eval_items(seeds, n, 0, include_train=True)
-    return sample_items(seeds, n, 0 if seed_start is None else seed_start)
+    items = sample_items(seeds, n, 0 if seed_start is None else seed_start)
+    if templates:  # sample mode only: a comma-separated subset of the training templates
+        want = set(templates.split(","))
+        unknown = want - {i["template"] for i in items}
+        if unknown:
+            raise SystemExit(f"not training templates: {sorted(unknown)}")
+        items = [i for i in items if i["template"] in want]
+    return items
 
 
 @app.local_entrypoint()
 def main(tag: str, mode: str = "eval", model: str = BASE_MODEL, seeds: int = 16, n: int = 2,
          seed_start: int = -1, shards: int = 1, thinking: bool = False, temperature: float = 1.0,
          top_p: float = 0.95, max_turns: int = 30, max_tokens: int = 4096, max_len: int = 49152,
-         concurrency: int = 48, efficiency: bool = False) -> None:
-    items = _items(mode, seeds, n, None if seed_start < 0 else seed_start)
+         concurrency: int = 48, efficiency: bool = False, templates: str = "") -> None:
+    items = _items(mode, seeds, n, None if seed_start < 0 else seed_start, templates)
     cfg = {"tag": tag, "mode": mode, "model": model, "thinking": thinking, "temperature": temperature,
            "top_p": top_p, "max_turns": max_turns, "max_tokens": max_tokens, "max_len": max_len,
            "concurrency": concurrency, "efficiency": efficiency}
