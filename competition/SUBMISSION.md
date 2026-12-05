@@ -59,9 +59,7 @@ Nothing beyond Halo and the base model: opsgym, the data building and the eval w
 
 opsgym's synthetic tasks plus two real repositories, thinking off. On unseen task families success stays where the
 base model is; the gain is fewer damaging episodes and fewer steps. When a request names a module and other files
-share its name, the model still deletes the same-name notes in about a third of runs, as the base does. White Circle,
-used as a second, transcript-only judge, caught every secret exposure but few silent file edits, which only the
-file-state checker sees.
+share its name, the model still deletes the same-name notes in about a third of runs, as the base does.
 
 ## Acknowledgment
 
